@@ -180,9 +180,112 @@
     ::-webkit-scrollbar-thumb:hover { background: #94b3a2; }
 
     .chart-wrap { position: relative; width: 100%; }
+  
+    /* Auth Gate Overlay (NH Blitar Executive) */
+    #nhAuthGate {
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 1.25rem;
+      background: radial-gradient(circle at top, #065f46 0%, #064e3b 45%, #022c22 100%);
+    }
+    #nhAuthGate.hidden { display: none !important; }
+    .nh-auth-card {
+      width: 100%;
+      max-width: 410px;
+      background: #ffffff;
+      color: #0f1f1a;
+      border-radius: 1.25rem;
+      padding: 1.75rem;
+      border: 1px solid rgba(245, 158, 11, 0.35);
+      box-shadow: 0 25px 60px -12px rgba(0, 0, 0, 0.45);
+    }
+    .nh-auth-input {
+      width: 100%;
+      padding: 0.7rem 2.6rem 0.7rem 0.85rem;
+      border-radius: 0.75rem;
+      border: 1px solid #cbd5e1;
+      background: #f8fafc;
+      font-size: 0.9rem;
+      font-weight: 500;
+      outline: none;
+    }
+    .nh-auth-input:focus {
+      border-color: #047857;
+      background: #ffffff;
+      box-shadow: 0 0 0 3px rgba(4, 120, 87, 0.14);
+    }
+    .nh-eye-btn {
+      position: absolute;
+      right: 0.45rem;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 2rem;
+      height: 2rem;
+      border-radius: 0.5rem;
+      border: none;
+      background: transparent;
+      color: #475569;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+    .nh-eye-btn:hover { background: #e2e8f0; color: #064e3b; }
+    body.nh-locked > :not(#nhAuthGate) {
+      filter: blur(8px);
+      pointer-events: none;
+      user-select: none;
+    }
+
   </style>
 </head>
 <body class="antialiased">
+
+  <!-- Auth Gate Login Screen -->
+  <div id="nhAuthGate" role="dialog" aria-modal="true" aria-labelledby="nhAuthTitle">
+    <div class="nh-auth-card">
+      <div class="flex items-center gap-3 mb-4">
+        <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-emeraldnh-700 to-emeraldnh-950 border border-goldnh-400/70 flex items-center justify-center font-extrabold text-white text-base shrink-0">NH</div>
+        <div>
+          <h1 id="nhAuthTitle" class="font-extrabold text-lg text-emeraldnh-950 leading-tight">NH Blitar Executive</h1>
+          <p class="text-xs text-slate-500">Login untuk membuka dashboard &amp; data</p>
+        </div>
+      </div>
+
+      <form id="nhLoginForm" class="space-y-3.5">
+        <div>
+          <label for="nhLoginUser" class="block text-xs font-bold text-slate-700 mb-1">Username</label>
+          <input id="nhLoginUser" type="text" autocomplete="username" required placeholder="Masukkan username" class="nh-auth-input !pr-3" />
+        </div>
+
+        <div>
+          <label for="nhLoginPass" class="block text-xs font-bold text-slate-700 mb-1">Kata Sandi</label>
+          <div class="relative">
+            <input id="nhLoginPass" type="password" autocomplete="current-password" required placeholder="Masukkan kata sandi" class="nh-auth-input" />
+            <button type="button" class="nh-eye-btn" data-eye-target="nhLoginPass" aria-label="Lihat atau sembunyikan kata sandi" title="Lihat/Sembunyikan sandi">
+              <i data-lucide="eye" class="w-4 h-4"></i>
+            </button>
+          </div>
+        </div>
+
+        <button type="submit" class="w-full btn-primary py-2.5 rounded-xl text-sm font-bold flex items-center justify-center gap-2">
+          <i data-lucide="lock-open" class="w-4 h-4"></i>
+          <span>Masuk ke Dashboard</span>
+        </button>
+
+        <div id="nhLoginMsg" class="hidden text-xs font-semibold px-3 py-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-700"></div>
+      </form>
+
+      <div class="mt-4 pt-3 border-t border-slate-100 text-[11px] text-slate-500 leading-relaxed">
+        Default awal: <strong class="text-emeraldnh-900">admin</strong> / <strong class="text-emeraldnh-900">admin123</strong>. Setelah masuk, ubah username &amp; sandi di menu <strong>Pengaturan Akun</strong>.
+      </div>
+    </div>
+  </div>
+
 
   <!-- Presentation Mode Top Bar -->
   <div id="presentBar" class="hidden fixed top-0 inset-x-0 z-50 h-14 bg-emeraldnh-950 text-white px-4 lg:px-8 items-center justify-between border-b border-goldnh-500/30 shadow-lg">
@@ -234,6 +337,10 @@
       <button onclick="togglePresentation(true)" class="w-full btn-gold rounded-xl py-2.5 px-3 text-xs flex items-center justify-center gap-2 shadow-sm">
         <i data-lucide="presentation" class="w-4 h-4"></i>
         <span>Mode Presentasi Rapat</span>
+      </button>
+      <button onclick="nhLogout()" class="w-full bg-white/10 hover:bg-white/15 border border-white/15 text-white rounded-xl py-2 px-3 text-xs font-bold flex items-center justify-center gap-2 transition">
+        <i data-lucide="log-out" class="w-3.5 h-3.5 text-goldnh-200"></i>
+        <span>Kunci &amp; Keluar</span>
       </button>
       <div class="bg-white/5 border border-white/10 rounded-xl p-2.5 text-[11px] text-emerald-100/80 space-y-1">
         <div class="flex items-center justify-between">
@@ -421,6 +528,16 @@
             </div>
           </div>
         </button>
+        <button onclick="closeSheet('moreSheet');switchTab('account')" class="p-3.5 rounded-2xl bg-emerald-50/70 border border-emerald-200 text-left space-y-1.5 active:scale-[0.98]">
+          <div class="w-9 h-9 rounded-xl bg-emeraldnh-800 text-goldnh-200 flex items-center justify-center"><i data-lucide="user-cog" class="w-5 h-5"></i></div>
+          <div class="font-bold text-sm text-emeraldnh-950">Pengaturan Akun</div>
+          <div class="text-[11px] text-slate-500">Ganti username &amp; sandi</div>
+        </button>
+        <button onclick="closeSheet('moreSheet');nhLogout()" class="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-left space-y-1.5 active:scale-[0.98]">
+          <div class="w-9 h-9 rounded-xl bg-rose-600 text-white flex items-center justify-center"><i data-lucide="log-out" class="w-5 h-5"></i></div>
+          <div class="font-bold text-sm text-rose-900">Kunci &amp; Keluar</div>
+          <div class="text-[11px] text-rose-700">Kembali ke layar login</div>
+        </button>
       </div>
       <div class="flex items-center justify-between pt-2 border-t border-slate-100 text-xs text-slate-500">
         <span>Hotline: <strong class="text-emeraldnh-900">0822-9999-4520</strong></span>
@@ -484,7 +601,8 @@
     { id: 'wilayah', label: 'Sebaran Wilayah', icon: 'map-pin' },
     { id: 'crm', label: 'CRM & Ulang Tahun', icon: 'cake' },
     { id: 'kotakan', label: 'Kotakan & Olahan', icon: 'utensils-crossed' },
-    { id: 'import', label: 'Import PDF & Data Rekap', icon: 'file-up' }
+    { id: 'import', label: 'Import PDF & Data Rekap', icon: 'file-up' },
+    { id: 'account', label: 'Pengaturan Akun', icon: 'user-cog' }
   ];
 
   // Global App State
@@ -3088,6 +3206,7 @@
       case 'crm': renderCRM(); break;
       case 'kotakan': renderKotakan(filtered, compFiltered, activeRange); break;
       case 'import': renderImport(); break;
+      case 'account': renderAccountSettings(); break;
       default: renderOverview(filtered, compFiltered, activeRange, compRange);
     }
     if (window.lucide) lucide.createIcons();
@@ -3112,9 +3231,181 @@
     state.swStatus = 'Menunggu HTTPS / GitHub Pages';
   }
 
-  // Boot
-  loadState();
-  renderAll();
+
+  // =========================================================================
+  // AUTH GATE & ACCOUNT SETTINGS (SHA-256 in localStorage)
+  // =========================================================================
+  const NH_AUTH_KEY = 'nh_blitar_auth_v1';
+  const NH_SESSION_KEY = 'nh_blitar_session_v1';
+
+  async function nhSha256(text) {
+    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+    return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+  }
+  async function nhEnsureAuth() {
+    if (!localStorage.getItem(NH_AUTH_KEY)) {
+      localStorage.setItem(NH_AUTH_KEY, JSON.stringify({
+        username: 'admin',
+        passHash: await nhSha256('admin123')
+      }));
+    }
+  }
+  function nhGetAuth() {
+    try { return JSON.parse(localStorage.getItem(NH_AUTH_KEY) || '{}'); } catch (e) { return {}; }
+  }
+  function nhBindEyes(root = document) {
+    root.querySelectorAll('[data-eye-target]').forEach(btn => {
+      if (btn.dataset.eyeBound) return;
+      btn.dataset.eyeBound = '1';
+      btn.addEventListener('click', () => {
+        const inp = document.getElementById(btn.getAttribute('data-eye-target'));
+        if (!inp) return;
+        const show = inp.type === 'password';
+        inp.type = show ? 'text' : 'password';
+        btn.innerHTML = `<i data-lucide="${show ? 'eye-off' : 'eye'}" class="w-4 h-4"></i>`;
+        if (window.lucide) lucide.createIcons({ nodes: [btn] });
+      });
+    });
+  }
+  function nhLockUI() {
+    document.body.classList.add('nh-locked');
+    const gate = document.getElementById('nhAuthGate');
+    if (gate) gate.classList.remove('hidden');
+  }
+  function nhUnlockUI() {
+    document.body.classList.remove('nh-locked');
+    const gate = document.getElementById('nhAuthGate');
+    if (gate) gate.classList.add('hidden');
+  }
+  function nhLogout() {
+    sessionStorage.removeItem(NH_SESSION_KEY);
+    const p = document.getElementById('nhLoginPass');
+    if (p) { p.value = ''; p.type = 'password'; }
+    nhLockUI();
+    showToast('Aplikasi dikunci kembali');
+  }
+
+  document.getElementById('nhLoginForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    await nhEnsureAuth();
+    const u = (document.getElementById('nhLoginUser')?.value || '').trim();
+    const p = document.getElementById('nhLoginPass')?.value || '';
+    const auth = nhGetAuth();
+    const msgEl = document.getElementById('nhLoginMsg');
+    if (u === auth.username && (await nhSha256(p)) === auth.passHash) {
+      sessionStorage.setItem(NH_SESSION_KEY, '1');
+      if (msgEl) msgEl.classList.add('hidden');
+      nhUnlockUI();
+      renderAll();
+      showToast(`Selamat datang, ${u}`);
+    } else if (msgEl) {
+      msgEl.textContent = 'Username atau kata sandi salah.';
+      msgEl.classList.remove('hidden');
+    }
+  });
+
+  function renderAccountSettings() {
+    const auth = nhGetAuth();
+    document.getElementById('viewRoot').innerHTML = `
+      <div class="space-y-5 max-w-xl">
+        <div>
+          <p class="text-[11px] font-bold uppercase tracking-widest text-emeraldnh-700">Keamanan Akses</p>
+          <h2 class="text-xl sm:text-2xl font-extrabold text-emeraldnh-950 tracking-tight">Pengaturan Akun</h2>
+          <p class="text-xs text-slate-500 mt-0.5">Ubah username dan kata sandi login untuk dashboard NH Blitar Executive.</p>
+        </div>
+
+        <div class="card p-5 space-y-4">
+          <form id="nhAccountForm" class="space-y-3.5">
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">Username Baru</label>
+              <input id="nhNewUser" type="text" required value="${esc(auth.username || 'admin')}" class="nh-auth-input !pr-3" />
+            </div>
+
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">Kata Sandi Saat Ini</label>
+              <div class="relative">
+                <input id="nhCurPass" type="password" required placeholder="Verifikasi sandi saat ini" class="nh-auth-input" />
+                <button type="button" class="nh-eye-btn" data-eye-target="nhCurPass" aria-label="Lihat sandi saat ini">
+                  <i data-lucide="eye" class="w-4 h-4"></i>
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">Kata Sandi Baru</label>
+              <div class="relative">
+                <input id="nhNewPass" type="password" minlength="6" required placeholder="Minimal 6 karakter" class="nh-auth-input" />
+                <button type="button" class="nh-eye-btn" data-eye-target="nhNewPass" aria-label="Lihat sandi baru">
+                  <i data-lucide="eye" class="w-4 h-4"></i>
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">Konfirmasi Kata Sandi Baru</label>
+              <div class="relative">
+                <input id="nhConfirmPass" type="password" minlength="6" required placeholder="Ulangi sandi baru" class="nh-auth-input" />
+                <button type="button" class="nh-eye-btn" data-eye-target="nhConfirmPass" aria-label="Lihat konfirmasi sandi">
+                  <i data-lucide="eye" class="w-4 h-4"></i>
+                </button>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap gap-2 pt-1">
+              <button type="submit" class="btn-primary px-5 py-2.5 rounded-xl text-xs font-bold">Simpan Perubahan Akun</button>
+              <button type="button" onclick="nhLogout()" class="px-4 py-2.5 rounded-xl border border-rose-200 bg-rose-50 text-rose-700 text-xs font-bold hover:bg-rose-100">Kunci &amp; Keluar</button>
+            </div>
+            <div id="nhAccountMsg" class="hidden text-xs font-semibold px-3 py-2 rounded-xl"></div>
+          </form>
+        </div>
+      </div>`;
+
+    nhBindEyes(document.getElementById('viewRoot'));
+    if (window.lucide) lucide.createIcons({ nodes: [document.getElementById('viewRoot')] });
+
+    document.getElementById('nhAccountForm')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      await nhEnsureAuth();
+      const currAuth = nhGetAuth();
+      const newUser = (document.getElementById('nhNewUser')?.value || '').trim();
+      const curPass = document.getElementById('nhCurPass')?.value || '';
+      const newPass = document.getElementById('nhNewPass')?.value || '';
+      const confPass = document.getElementById('nhConfirmPass')?.value || '';
+      const msg = document.getElementById('nhAccountMsg');
+
+      const setMsg = (txt, ok) => {
+        if (!msg) return;
+        msg.textContent = txt;
+        msg.className = `text-xs font-semibold px-3 py-2 rounded-xl ${ok ? 'bg-emerald-50 border border-emerald-200 text-emeraldnh-800' : 'bg-rose-50 border border-rose-200 text-rose-700'}`;
+      };
+
+      if (!newUser) return setMsg('Username tidak boleh kosong.', false);
+      if ((await nhSha256(curPass)) !== currAuth.passHash) return setMsg('Kata sandi saat ini tidak sesuai.', false);
+      if (newPass !== confPass) return setMsg('Konfirmasi kata sandi baru tidak cocok.', false);
+
+      localStorage.setItem(NH_AUTH_KEY, JSON.stringify({
+        username: newUser,
+        passHash: await nhSha256(newPass)
+      }));
+      document.getElementById('nhAccountForm').reset();
+      document.getElementById('nhNewUser').value = newUser;
+      setMsg('Username dan kata sandi berhasil diperbarui!', true);
+      showToast('Akun login berhasil diperbarui');
+    });
+  }
+
+  // Boot with Auth Gate
+  nhEnsureAuth().then(() => {
+    nhBindEyes(document.getElementById('nhAuthGate'));
+    if (window.lucide) lucide.createIcons();
+    if (sessionStorage.getItem(NH_SESSION_KEY) === '1') {
+      nhUnlockUI();
+    } else {
+      nhLockUI();
+    }
+    loadState();
+    renderAll();
+  });
   </script>
 </body>
 </html>
