@@ -1,5 +1,5 @@
-// Service Worker — NH Blitar Executive Dashboard (v4.1)
-const CACHE_NAME = 'nh-blitar-exec-v4.1';
+// Service Worker — NH Blitar Executive Dashboard (v4.3)
+const CACHE_NAME = 'nh-blitar-exec-v4.3';
 const CORE_ASSETS = [
   './',
   './index.html',

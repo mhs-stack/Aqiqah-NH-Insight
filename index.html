@@ -241,6 +241,9 @@
       user-select: none;
     }
 
+
+    .nh-sync-badge { display:inline-flex; align-items:center; gap:0.35rem; font-size:11px; font-weight:700; padding:0.25rem 0.65rem; border-radius:999px; }
+
   </style>
 </head>
 <body class="antialiased">
@@ -322,7 +325,7 @@
         </div>
         <div class="min-w-0">
           <h1 class="font-extrabold text-sm leading-tight tracking-tight text-white truncate">NH Blitar Executive</h1>
-          <p class="text-[11px] font-medium text-goldnh-200/90 mt-0.5">Aqiqah Nurul Hayat • v4.1</p>
+          <p class="text-[11px] font-medium text-goldnh-200/90 mt-0.5">Aqiqah Nurul Hayat • v4.3</p>
         </div>
       </div>
       <div class="mt-3 flex items-center justify-between text-[11px] bg-white/5 border border-white/10 rounded-lg px-2.5 py-1.5">
@@ -565,7 +568,7 @@
 
   <script>
   // =========================================================================
-  // NH Blitar Executive v4.1 — Core Application (Safe for GitHub Public)
+  // NH Blitar Executive v4.3 — Core Application (Safe for GitHub Public)
   // ZERO hardcoded personal data — realistic simulation data + local PDF parser
   // =========================================================================
 
@@ -989,9 +992,11 @@
   }
   function saveGreeted() {
     try { localStorage.setItem(STORAGE_KEY_GREETED, JSON.stringify(state.greetedMap)); } catch(e) {}
+    nhScheduleCloudPush();
   }
   function saveTemplate() {
     try { localStorage.setItem(STORAGE_KEY_TEMPLATE, state.waTemplate); } catch(e) {}
+    nhScheduleCloudPush();
   }
 
   function autoAnchorDates() {
@@ -3232,6 +3237,143 @@
   }
 
 
+
+  // =========================================================================
+  // CLOUD SYNC (SUPABASE REST - SINKRON HP, LAPTOP & AKUN)
+  // =========================================================================
+  const NH_CLOUD_CFG_KEY = 'nh_blitar_cloud_cfg_v1';
+  const NH_CLOUD_TABLE = 'nh_blitar_sync';
+  const NH_CLOUD_ROW_ID = 'blitar_main';
+  let nhSyncTimer = null;
+  let nhSyncStatus = 'Lokal Saja';
+
+  function nhGetCloudCfg() {
+    try { return JSON.parse(localStorage.getItem(NH_CLOUD_CFG_KEY) || '{}'); } catch (e) { return {}; }
+  }
+  function nhSaveCloudCfg(cfg) {
+    localStorage.setItem(NH_CLOUD_CFG_KEY, JSON.stringify(cfg));
+  }
+  function nhCloudReady() {
+    const c = nhGetCloudCfg();
+    return Boolean(c.url && c.anonKey && c.syncKey);
+  }
+  function nhSetSyncStatus(txt) {
+    nhSyncStatus = txt;
+    const el = document.getElementById('nhCloudStatusText');
+    if (el) el.textContent = txt;
+    const sb = document.getElementById('sidebarSourceBadge');
+    if (sb && nhCloudReady()) sb.textContent = txt;
+  }
+
+  async function nhCloudFetchRow() {
+    const c = nhGetCloudCfg();
+    const base = c.url.replace(/\/+$/, '');
+    const endpoint = `${base}/rest/v1/${NH_CLOUD_TABLE}?id=eq.${encodeURIComponent(NH_CLOUD_ROW_ID)}&select=id,updated_at,payload`;
+    const res = await fetch(endpoint, {
+      headers: {
+        'apikey': c.anonKey,
+        'Authorization': `Bearer ${c.anonKey}`,
+        'x-sync-key': c.syncKey
+      }
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const rows = await res.json();
+    return rows && rows[0] ? rows[0] : null;
+  }
+
+  async function nhCloudPushNow(silent = false) {
+    if (!nhCloudReady()) {
+      if (!silent) showToast('Isi Project URL, Anon Key, dan Kode Sinkronisasi dulu.', 'warn');
+      return;
+    }
+    const c = nhGetCloudCfg();
+    const base = c.url.replace(/\/+$/, '');
+    const auth = nhGetAuth();
+    const payload = {
+      orders: state.orders,
+      dataSource: state.dataSource,
+      greetedMap: state.greetedMap,
+      waTemplate: state.waTemplate,
+      auth: auth && auth.username ? auth : null,
+      updatedAt: new Date().toISOString()
+    };
+    nhSetSyncStatus('Mengunggah...');
+    try {
+      const res = await fetch(`${base}/rest/v1/${NH_CLOUD_TABLE}?on_conflict=id`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'apikey': c.anonKey,
+          'Authorization': `Bearer ${c.anonKey}`,
+          'Prefer': 'resolution=merge-duplicates,return=minimal'
+        },
+        body: JSON.stringify([{
+          id: NH_CLOUD_ROW_ID,
+          updated_at: payload.updatedAt,
+          payload
+        }])
+      });
+      if (!res.ok) {
+        const errTxt = await res.text();
+        throw new Error(`HTTP ${res.status}: ${errTxt.slice(0, 140)}`);
+      }
+      nhSetSyncStatus('Tersinkron Cloud');
+      if (!silent) showToast('Data & akun berhasil diunggah ke Cloud');
+    } catch (e) {
+      nhSetSyncStatus('Gagal Upload');
+      if (!silent) showToast('Gagal sync cloud: ' + e.message, 'err');
+    }
+  }
+
+  async function nhCloudPullNow(silent = false) {
+    if (!nhCloudReady()) {
+      if (!silent) showToast('Isi Project URL, Anon Key, dan Kode Sinkronisasi dulu.', 'warn');
+      return;
+    }
+    nhSetSyncStatus('Mengunduh...');
+    try {
+      const row = await nhCloudFetchRow();
+      if (!row || !row.payload) {
+        nhSetSyncStatus('Cloud Kosong');
+        if (!silent) showToast('Belum ada data di Cloud. Klik Upload ke Cloud dulu.', 'warn');
+        return;
+      }
+      const p = row.payload;
+      if (Array.isArray(p.orders)) {
+        state.orders = p.orders;
+        state.dataSource = p.dataSource || (p.orders.length ? 'pdf_local' : 'empty');
+        try {
+          localStorage.setItem(STORAGE_KEY_ORDERS, JSON.stringify(state.orders));
+          localStorage.setItem(STORAGE_KEY_SOURCE, state.dataSource);
+        } catch (e) {}
+      }
+      if (p.greetedMap) {
+        state.greetedMap = p.greetedMap;
+        try { localStorage.setItem(STORAGE_KEY_GREETED, JSON.stringify(state.greetedMap)); } catch (e) {}
+      }
+      if (p.waTemplate) {
+        state.waTemplate = p.waTemplate;
+        try { localStorage.setItem(STORAGE_KEY_TEMPLATE, state.waTemplate); } catch (e) {}
+      }
+      if (p.auth && p.auth.username && p.auth.passHash) {
+        localStorage.setItem(NH_AUTH_KEY, JSON.stringify(p.auth));
+      }
+      autoAnchorDates();
+      nhSetSyncStatus('Tersinkron Cloud');
+      renderAll();
+      if (!silent) showToast(`Sinkron berhasil (${state.orders.length} order)`);
+    } catch (e) {
+      nhSetSyncStatus('Gagal Tarik');
+      if (!silent) showToast('Gagal tarik cloud: ' + e.message, 'err');
+    }
+  }
+
+  function nhScheduleCloudPush() {
+    if (!nhCloudReady()) return;
+    clearTimeout(nhSyncTimer);
+    nhSyncTimer = setTimeout(() => { nhCloudPushNow(true); }, 900);
+  }
+
   // =========================================================================
   // AUTH GATE & ACCOUNT SETTINGS (SHA-256 in localStorage)
   // =========================================================================
@@ -3360,6 +3502,68 @@
         </div>
       </div>`;
 
+    const cloudCard = document.createElement('div');
+    cloudCard.className = 'card p-5 space-y-3.5 mt-5 border-l-4 border-l-goldnh-500';
+    cloudCard.innerHTML = `
+      <div class="flex items-center justify-between gap-2">
+        <div>
+          <h3 class="font-extrabold text-base text-emeraldnh-950">Sinkronisasi Cloud (HP, Laptop &amp; Akun)</h3>
+          <p class="text-xs text-slate-500">Hubungkan ke <strong>Supabase</strong> agar order, status ultah, dan akun login otomatis sama di HP &amp; laptop.</p>
+        </div>
+        <span id="nhCloudStatusText" class="nh-sync-badge bg-emerald-50 text-emeraldnh-900 border border-emerald-200">${esc(nhSyncStatus)}</span>
+      </div>
+      <form id="nhCloudForm" class="space-y-3">
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">Supabase Project URL</label>
+          <input id="nhSbUrl" type="url" placeholder="https://mlwvbrxwgqwuyvhocayl.supabase.co" value="${esc(nhGetCloudCfg().url || '')}" class="nh-auth-input !pr-3" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">Supabase Anon Key</label>
+          <div class="relative">
+            <input id="nhSbKey" type="password" placeholder="Tempel Anon / Publishable Key" value="${esc(nhGetCloudCfg().anonKey || '')}" class="nh-auth-input" />
+            <button type="button" class="nh-eye-btn" data-eye-target="nhSbKey" aria-label="Lihat Anon Key"><i data-lucide="eye" class="w-4 h-4"></i></button>
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">Kode Sinkronisasi Tim / Akun</label>
+          <div class="relative">
+            <input id="nhSbSyncKey" type="password" placeholder="Misal: nh-blitar-2026" value="${esc(nhGetCloudCfg().syncKey || '')}" class="nh-auth-input" />
+            <button type="button" class="nh-eye-btn" data-eye-target="nhSbSyncKey" aria-label="Lihat Kode Sinkronisasi"><i data-lucide="eye" class="w-4 h-4"></i></button>
+          </div>
+        </div>
+        <div class="flex flex-wrap gap-2 pt-1">
+          <button type="submit" class="btn-primary px-4 py-2 rounded-xl text-xs font-bold">Simpan Konfigurasi</button>
+          <button type="button" onclick="nhCloudPushNow(false)" class="px-4 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emeraldnh-900 text-xs font-bold hover:bg-emerald-100">Upload ke Cloud</button>
+          <button type="button" onclick="nhCloudPullNow(false)" class="px-4 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold hover:bg-amber-100">Tarik dari Cloud</button>
+        </div>
+      </form>
+      <details class="text-[11px] text-slate-600 bg-slate-50 rounded-xl p-3 border border-slate-200">
+        <summary class="font-bold text-emeraldnh-950 cursor-pointer">SQL Setup Tabel di Supabase (sekali saja)</summary>
+        <pre class="mt-2 overflow-x-auto text-[10px] bg-white p-2.5 rounded-lg border border-slate-200">create table if not exists public.nh_blitar_sync (
+  id text primary key,
+  updated_at timestamptz default now(),
+  payload jsonb not null
+);
+alter table public.nh_blitar_sync enable row level security;
+create policy "nh_sync_all" on public.nh_blitar_sync
+  for all using (true) with check (true);</pre>
+      </details>
+    `;
+    const rootEl = document.getElementById('viewRoot');
+    if (rootEl && !rootEl.querySelector('#nhCloudForm')) {
+      rootEl.firstElementChild?.appendChild(cloudCard);
+    }
+    document.getElementById('nhCloudForm')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      nhSaveCloudCfg({
+        url: (document.getElementById('nhSbUrl')?.value || '').trim(),
+        anonKey: (document.getElementById('nhSbKey')?.value || '').trim(),
+        syncKey: (document.getElementById('nhSbSyncKey')?.value || '').trim()
+      });
+      showToast('Konfigurasi Cloud disimpan');
+      await nhCloudPullNow(true);
+    });
+
     nhBindEyes(document.getElementById('viewRoot'));
     if (window.lucide) lucide.createIcons({ nodes: [document.getElementById('viewRoot')] });
 
@@ -3387,6 +3591,7 @@
         username: newUser,
         passHash: await nhSha256(newPass)
       }));
+      nhScheduleCloudPush();
       document.getElementById('nhAccountForm').reset();
       document.getElementById('nhNewUser').value = newUser;
       setMsg('Username dan kata sandi berhasil diperbarui!', true);
@@ -3405,6 +3610,7 @@
     }
     loadState();
     renderAll();
+    if (nhCloudReady()) { nhCloudPullNow(true); }
   });
   </script>
 </body>
