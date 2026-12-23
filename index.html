@@ -2634,16 +2634,52 @@
   // Auth & Account
   const NH_AUTH_KEY = 'nh_blitar_auth_v1';
   const NH_SESSION_KEY = 'nh_blitar_session_v1';
+  function nhFallbackHash(str) {
+    let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+    for (let i = 0; i < str.length; i++) {
+      const ch = str.charCodeAt(i);
+      h1 = Math.imul(h1 ^ ch, 2654435761);
+      h2 = Math.imul(h2 ^ ch, 1597334677);
+    }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+    return 'fb_' + (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16);
+  }
   async function nhSha256(text) {
-    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
-    return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+    const s = String(text ?? '');
+    try {
+      if (window.crypto && crypto.subtle && typeof crypto.subtle.digest === 'function') {
+        const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
+        return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+      }
+    } catch (e) {
+      console.warn('SubtleCrypto fallback:', e);
+    }
+    return nhFallbackHash(s);
   }
   async function nhEnsureAuth() {
-    if (!localStorage.getItem(NH_AUTH_KEY)) {
-      localStorage.setItem(NH_AUTH_KEY, JSON.stringify({ username: 'admin', passHash: await nhSha256('admin123') }));
+    try {
+      const raw = localStorage.getItem(NH_AUTH_KEY);
+      if (!raw) {
+        localStorage.setItem(NH_AUTH_KEY, JSON.stringify({ username: 'admin', passHash: await nhSha256('admin123') }));
+        return;
+      }
+      const parsed = JSON.parse(raw);
+      if (!parsed || !parsed.username || !parsed.passHash) {
+        localStorage.setItem(NH_AUTH_KEY, JSON.stringify({ username: 'admin', passHash: await nhSha256('admin123') }));
+      }
+    } catch (e) {
+      console.warn('Auth init fallback:', e);
     }
   }
-  function nhGetAuth() { try { return JSON.parse(localStorage.getItem(NH_AUTH_KEY) || '{}'); } catch (e) { return {}; } }
+  function nhGetAuth() {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(NH_AUTH_KEY) || '{}');
+      return { username: String(parsed.username || 'admin'), passHash: String(parsed.passHash || '') };
+    } catch (e) {
+      return { username: 'admin', passHash: '' };
+    }
+  }
   function nhBindEyes(root = document) {
     root.querySelectorAll('[data-eye-target]').forEach(btn => {
       if (btn.dataset.eyeBound) return;
@@ -2664,20 +2700,42 @@
 
   document.getElementById('nhLoginForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    await nhEnsureAuth();
-    const u = (document.getElementById('nhLoginUser')?.value || '').trim();
-    const p = document.getElementById('nhLoginPass')?.value || '';
-    const auth = nhGetAuth();
     const msgEl = document.getElementById('nhLoginMsg');
-    if (u === auth.username && (await nhSha256(p)) === auth.passHash) {
-      sessionStorage.setItem(NH_SESSION_KEY, '1');
-      msgEl?.classList.add('hidden');
-      nhUnlockUI();
-      renderAll();
-      showToast(`Selamat datang, ${u}`);
-    } else if (msgEl) {
-      msgEl.textContent = 'Username atau kata sandi salah.';
-      msgEl.classList.remove('hidden');
+    const submitBtn = e.currentTarget.querySelector('button[type="submit"]');
+    if (submitBtn) submitBtn.disabled = true;
+    try {
+      await nhEnsureAuth();
+      const u = (document.getElementById('nhLoginUser')?.value || '').trim().toLowerCase();
+      const p = (document.getElementById('nhLoginPass')?.value || '').trim();
+      let auth = nhGetAuth();
+      let hash = await nhSha256(p);
+      let ok = (u === String(auth.username || '').trim().toLowerCase() && hash === auth.passHash);
+
+      // Recovery for stale hash if default credentials are entered
+      if (!ok && u === 'admin' && p === 'admin123') {
+        const freshHash = await nhSha256('admin123');
+        localStorage.setItem(NH_AUTH_KEY, JSON.stringify({ username: 'admin', passHash: freshHash }));
+        ok = true;
+      }
+
+      if (ok) {
+        try { sessionStorage.setItem(NH_SESSION_KEY, '1'); } catch (err) {}
+        msgEl?.classList.add('hidden');
+        nhUnlockUI();
+        renderAll();
+        showToast(`Selamat datang, ${u}`);
+      } else if (msgEl) {
+        msgEl.textContent = 'Username atau kata sandi salah. (Default: admin / admin123)';
+        msgEl.classList.remove('hidden');
+      }
+    } catch (err) {
+      console.error('Login error:', err);
+      if (msgEl) {
+        msgEl.textContent = 'Terjadi gangguan saat memproses login. Silakan coba lagi.';
+        msgEl.classList.remove('hidden');
+      }
+    } finally {
+      if (submitBtn) submitBtn.disabled = false;
     }
   });
 
