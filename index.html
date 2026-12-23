@@ -635,6 +635,9 @@
     kotakanDateCheck: '',
     rekapSearch: '',
     rekapFilterAnomali: false,
+    multiYearMetric: 'omzet', // 'omzet' | 'order' | 'ekor'
+    rekapOriginFilter: 'all', // 'all' | 'pdf_local' | 'simulation'
+    selectedOrderIds: [],
     importMode: 'merge',
     greetedMap: {},
     waTemplate: DEFAULT_WA_TEMPLATE,
@@ -1651,6 +1654,22 @@
           ${miniStat('Anomali Tanggal', k.anomalies + ' Order', 'alert-triangle', k.anomalies > 0)}
         </div>
 
+        <!-- Multi-Year 3-Line Comparison (2024, 2025, 2026) -->
+        <div class="card p-4 lg:p-5 space-y-3 border-l-4 border-l-goldnh-500">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h3 class="font-extrabold text-sm lg:text-base text-emeraldnh-950">Perbandingan 3 Tahun (2024, 2025, 2026) — 3 Garis Bulanan</h3>
+              <p class="text-[11px] text-slate-500">Baca tren Jan–Des lintas tahun secara berdampingan (basis: ${state.dateBasis === 'tglKirim' ? 'Tgl Kirim' : 'Tgl Pesan'})</p>
+            </div>
+            <div class="inline-flex bg-[#f3efe8] p-1 rounded-xl text-xs font-bold self-start sm:self-auto">
+              ${[['omzet','Omzet'],['order','Order'],['ekor','Ekor Kambing']].map(([id,lbl]) => `
+                <button onclick="state.multiYearMetric='${id}';renderAll()" class="px-3 py-1 rounded-lg transition ${state.multiYearMetric===id?'bg-emeraldnh-900 text-white':'text-slate-700 hover:bg-white/60'}">${lbl}</button>
+              `).join('')}
+            </div>
+          </div>
+          <div class="chart-wrap h-64 sm:h-72"><canvas id="ovMultiYearChart"></canvas></div>
+        </div>
+
         <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 lg:gap-5">
           <div class="card p-4 lg:p-5 lg:col-span-2 flex flex-col">
             <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
@@ -1720,6 +1739,74 @@
 
     document.getElementById('viewRoot').innerHTML = html;
 
+    const mySeries = buildMultiYearSeries();
+    const myCtx = document.getElementById('ovMultiYearChart');
+    if (myCtx) {
+      const metric = state.multiYearMetric || 'omzet';
+      state.charts.ovMultiYear = new Chart(myCtx, {
+        type: 'line',
+        data: {
+          labels: MONTHS_SHORT,
+          datasets: [
+            {
+              label: '2024',
+              data: mySeries[2024],
+              borderColor: '#7c8fa6',
+              backgroundColor: 'rgba(124,143,166,0.08)',
+              borderWidth: 2.2,
+              borderDash: [5, 4],
+              pointRadius: 3,
+              tension: 0.3
+            },
+            {
+              label: '2025',
+              data: mySeries[2025],
+              borderColor: '#c88755',
+              backgroundColor: 'rgba(200,135,85,0.10)',
+              borderWidth: 2.6,
+              pointRadius: 3.5,
+              tension: 0.3
+            },
+            {
+              label: '2026',
+              data: mySeries[2026],
+              borderColor: '#27364b',
+              backgroundColor: 'rgba(39,54,75,0.12)',
+              borderWidth: 3.2,
+              pointRadius: 4,
+              tension: 0.3
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: 'index', intersect: false },
+          plugins: {
+            legend: { position: 'top', labels: { usePointStyle: true, font: { size: 11, weight: '700' } } },
+            tooltip: {
+              callbacks: {
+                label: c => metric === 'omzet'
+                  ? `${c.dataset.label}: ${rp(c.raw)}`
+                  : `${c.dataset.label}: ${num(c.raw)} ${metric === 'order' ? 'order' : 'ekor'}`
+              }
+            }
+          },
+          scales: {
+            x: { grid: { display: false }, ticks: { font: { size: 10, weight: '600' } } },
+            y: {
+              beginAtZero: true,
+              grid: { color: '#efeae2' },
+              ticks: {
+                font: { size: 10 },
+                callback: v => metric === 'omzet' ? rpShort(v).replace('Rp ', '') : num(v)
+              }
+            }
+          }
+        }
+      });
+    }
+
     const buckets = buildComparisonBuckets(filtered, compFiltered, activeRange, compRange);
     state.charts.ovTrend = new Chart(document.getElementById('ovTrendChart'), {
       type: 'bar',
@@ -1777,6 +1864,25 @@
         scales: { x: { beginAtZero: true, ticks: { precision: 0, font: { size: 10 } }, grid: { color: '#efeae2' } }, y: { grid: { display: false }, ticks: { font: { size: 10, weight: '600' } } } }
       }
     });
+  }
+
+  function buildMultiYearSeries() {
+    const years = [2024, 2025, 2026];
+    const out = { 2024: Array(12).fill(0), 2025: Array(12).fill(0), 2026: Array(12).fill(0) };
+    const metric = state.multiYearMetric || 'omzet';
+    const dtKey = (o) => o[state.dateBasis] || o.tglKirim || o.tglPesan || '';
+    state.orders.forEach(o => {
+      const dt = dtKey(o);
+      const d = parseISO(dt);
+      if (!d) return;
+      const y = d.getFullYear();
+      if (!years.includes(y)) return;
+      const m = d.getMonth();
+      if (metric === 'omzet') out[y][m] += Number(o.totalPesanan) || 0;
+      else if (metric === 'order') out[y][m] += 1;
+      else out[y][m] += Number(o.kambingQty) || 0;
+    });
+    return out;
   }
 
   function buildComparisonBuckets(currList, prevList, active, comp) {
@@ -1894,20 +2000,33 @@
 
   function renderKambingCompareChart(yearsAvailable) {
     const dtKey = (o) => o[state.dateBasis] || o.tglKirim || '';
-    const m = state.kambingCmpMonth;
-    const labels = yearsAvailable.map(y => `${MONTHS_SHORT[m-1]} ${y}`);
-    const jData = yearsAvailable.map(y => state.orders.filter(o => dtKey(o).startsWith(`${y}-${String(m).padStart(2,'0')}`) && o.kambingGender==='JANTAN').reduce((a,o)=>a+(o.kambingQty||0),0));
-    const bData = yearsAvailable.map(y => state.orders.filter(o => dtKey(o).startsWith(`${y}-${String(m).padStart(2,'0')}`) && o.kambingGender==='BETINA').reduce((a,o)=>a+(o.kambingQty||0),0));
+    const targetYears = [2024, 2025, 2026];
+    const seriesByYear = {};
+    targetYears.forEach(y => {
+      seriesByYear[y] = Array.from({ length: 12 }, (_, idx) => {
+        const ym = `${y}-${String(idx + 1).padStart(2, '0')}`;
+        return state.orders
+          .filter(o => dtKey(o).startsWith(ym))
+          .reduce((a, o) => a + (Number(o.kambingQty) || 0), 0);
+      });
+    });
     state.charts.kCmp = new Chart(document.getElementById('kambingCompareChart'), {
-      type: 'bar',
+      type: 'line',
       data: {
-        labels,
+        labels: MONTHS_SHORT,
         datasets: [
-          { label: 'Jantan', data: jData, backgroundColor: '#27364b', borderRadius: 6 },
-          { label: 'Betina', data: bData, backgroundColor: '#c88755', borderRadius: 6 }
+          { label: '2024 (Ekor)', data: seriesByYear[2024], borderColor: '#7c8fa6', borderWidth: 2.2, borderDash: [5, 4], pointRadius: 3, tension: 0.3 },
+          { label: '2025 (Ekor)', data: seriesByYear[2025], borderColor: '#c88755', borderWidth: 2.6, pointRadius: 3.5, tension: 0.3 },
+          { label: '2026 (Ekor)', data: seriesByYear[2026], borderColor: '#27364b', borderWidth: 3.2, pointRadius: 4, tension: 0.3 }
         ]
       },
-      options: { responsive: true, maintainAspectRatio: false }
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        interaction: { mode: 'index', intersect: false },
+        plugins: { legend: { position: 'top' } },
+        scales: { y: { beginAtZero: true, ticks: { precision: 0 } } }
+      }
     });
   }
 
@@ -2019,29 +2138,210 @@
       </div>`;
   }
 
-  // VIEW 7: IMPORT
+  // VIEW 7: IMPORT & DATA REKAP (with Anomaly Indicator & Delete)
+  function getOrderAnomalyReasons(o) {
+    const reasons = [];
+    if (isDateAnomaly(o)) reasons.push('Tgl Pesan > Tgl Kirim');
+    if (!o.tglKirim) reasons.push('Tgl Kirim kosong');
+    if (!(Number(o.totalPesanan) > 0)) reasons.push('Nominal Rp 0');
+    if (!(Number(o.kambingQty) > 0)) reasons.push('Qty kambing 0');
+    if (!o.kecamatan || o.kecamatan === 'Tidak Diketahui') reasons.push('Wilayah belum terdeteksi');
+    return reasons;
+  }
+
   function renderImport() {
+    const q = (state.rekapSearch || '').trim().toLowerCase();
+    const anomalyTotal = state.orders.filter(o => getOrderAnomalyReasons(o).length > 0).length;
+    const rows = state.orders.filter(o => {
+      if (state.rekapOriginFilter !== 'all' && (o.origin || state.dataSource) !== state.rekapOriginFilter) return false;
+      const reasons = getOrderAnomalyReasons(o);
+      if (state.rekapFilterAnomali && reasons.length === 0) return false;
+      if (!q) return true;
+      return (
+        String(o.noOrder || '').toLowerCase().includes(q) ||
+        String(o.namaPemesan || '').toLowerCase().includes(q) ||
+        String(o.namaAnak || '').toLowerCase().includes(q) ||
+        String(o.kecamatan || '').toLowerCase().includes(q)
+      );
+    });
+
+    const selectedSet = new Set(state.selectedOrderIds || []);
+    const allVisibleSelected = rows.length > 0 && rows.every(o => selectedSet.has(o.noOrder));
+
     document.getElementById('viewRoot').innerHTML = `
       <div class="space-y-5">
-        <div><p class="text-[11px] font-bold uppercase tracking-widest text-emeraldnh-700">Privasi Lokal</p><h2 class="text-xl sm:text-2xl font-extrabold text-emeraldnh-950">Import PDF / Excel &amp; Backup</h2></div>
+        <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+          <div>
+            <p class="text-[11px] font-bold uppercase tracking-widest text-emeraldnh-700">Privasi Lokal &amp; Audit Data</p>
+            <h2 class="text-xl sm:text-2xl font-extrabold text-emeraldnh-950">Import PDF &amp; Kelola Data Rekap</h2>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 text-xs">
+            <span class="px-3 py-1 rounded-full bg-white border border-slate-200 font-bold text-slate-700">Total: ${num(state.orders.length)}</span>
+            <span class="px-3 py-1 rounded-full ${anomalyTotal > 0 ? 'bg-amber-100 text-amber-900 border border-amber-300' : 'bg-sky-50 text-sky-900 border border-sky-200'} font-bold">Anomali: ${num(anomalyTotal)}</span>
+          </div>
+        </div>
+
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
           <div class="card p-5 space-y-3 border-2 border-dashed border-slate-300">
             <h3 class="font-extrabold text-base text-emeraldnh-950">Upload PDF FORM ORDER</h3>
-            <p class="text-xs text-slate-600">Diproses 100% lokal di browser.</p>
+            <p class="text-xs text-slate-600">Diproses 100% lokal di browser. Data tersimpan di perangkat Anda.</p>
             <label class="btn-primary px-4 py-2.5 rounded-xl text-xs font-bold cursor-pointer inline-flex items-center gap-2">
               <i data-lucide="upload" class="w-4 h-4"></i><span>Pilih File PDF</span>
               <input type="file" accept=".pdf,application/pdf" multiple onchange="handlePdfUpload(event)" class="hidden" />
             </label>
           </div>
           <div class="card p-5 space-y-3">
-            <h3 class="font-extrabold text-base text-emeraldnh-950">Backup &amp; Restore</h3>
+            <h3 class="font-extrabold text-base text-emeraldnh-950">Backup, Restore &amp; Hapus</h3>
             <div class="flex flex-wrap gap-2">
               <button onclick="exportBackupJSON()" class="px-3.5 py-2 rounded-xl bg-emeraldnh-900 text-white text-xs font-bold">Backup JSON</button>
               <button onclick="restoreSimulation()" class="px-3.5 py-2 rounded-xl bg-slate-100 text-slate-800 text-xs font-bold">Muat Simulasi</button>
+              <button onclick="deleteSelectedOrders()" class="px-3.5 py-2 rounded-xl bg-rose-600 text-white text-xs font-bold disabled:opacity-40" ${selectedSet.size === 0 ? 'disabled' : ''}>Hapus Terpilih (${selectedSet.size})</button>
+              <button onclick="deleteAllOrders()" class="px-3.5 py-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold">Kosongkan Semua</button>
             </div>
           </div>
         </div>
+
+        <!-- Preview Data Table -->
+        <div class="card p-4 lg:p-5 space-y-3">
+          <div class="flex flex-col md:flex-row md:items-center justify-between gap-2.5">
+            <h3 class="font-extrabold text-sm lg:text-base text-emeraldnh-950">Daftar Data Rekap (${num(rows.length)} tampil)</h3>
+            <div class="flex flex-wrap items-center gap-2">
+              <button onclick="state.rekapFilterAnomali=!state.rekapFilterAnomali;renderAll()" class="px-3 py-1.5 rounded-xl text-xs font-bold border ${state.rekapFilterAnomali ? 'bg-amber-100 border-amber-300 text-amber-950' : 'bg-white border-slate-200 text-slate-700'}">
+                ${state.rekapFilterAnomali ? '✓ Filter Anomali Aktif' : 'Hanya Anomali'}
+              </button>
+              <select onchange="state.rekapOriginFilter=this.value;renderAll()" class="bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs font-semibold">
+                <option value="all" ${state.rekapOriginFilter==='all'?'selected':''}>Semua Sumber</option>
+                <option value="pdf_local" ${state.rekapOriginFilter==='pdf_local'?'selected':''}>PDF Lokal</option>
+                <option value="simulation" ${state.rekapOriginFilter==='simulation'?'selected':''}>Simulasi</option>
+              </select>
+              <input type="text" value="${esc(state.rekapSearch)}" oninput="state.rekapSearch=this.value;renderImport()" placeholder="Cari no order / pemesan / kec..." class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-xs w-52" />
+            </div>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full text-xs">
+              <thead>
+                <tr class="text-left text-slate-500 border-b border-slate-200">
+                  <th class="py-2 pr-2 w-8"><input type="checkbox" ${allVisibleSelected?'checked':''} onchange="toggleSelectAllVisible(this.checked)" /></th>
+                  <th class="py-2 px-2">No. Order</th>
+                  <th class="py-2 px-2">Tgl Kirim</th>
+                  <th class="py-2 px-2">Pemesan / Anak</th>
+                  <th class="py-2 px-2">Wilayah</th>
+                  <th class="py-2 px-2 text-right">Ekor / Total</th>
+                  <th class="py-2 px-2">Status / Anomali</th>
+                  <th class="py-2 pl-2 text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100 tabular-nums">
+                ${rows.slice(0, 100).map(o => {
+                  const reasons = getOrderAnomalyReasons(o);
+                  const isAnom = reasons.length > 0;
+                  const checked = selectedSet.has(o.noOrder);
+                  return `
+                    <tr class="${isAnom ? 'bg-amber-50/70' : 'hover:bg-slate-50'}">
+                      <td class="py-2.5 pr-2"><input type="checkbox" ${checked?'checked':''} onchange="toggleSelectOrder('${esc(o.noOrder)}', this.checked)" /></td>
+                      <td class="py-2.5 px-2 font-bold text-emeraldnh-950 whitespace-nowrap">${esc(o.noOrder)}</td>
+                      <td class="py-2.5 px-2 text-slate-600 whitespace-nowrap">${fmtDateID(o.tglKirim, true)}</td>
+                      <td class="py-2.5 px-2">
+                        <div class="font-semibold text-slate-800">${esc(o.namaPemesan)}</div>
+                        <div class="text-[10px] text-slate-500">${esc(o.namaAnak || '-')}</div>
+                      </td>
+                      <td class="py-2.5 px-2 text-slate-600">${esc(o.kecamatan || '-')}</td>
+                      <td class="py-2.5 px-2 text-right whitespace-nowrap">
+                        <div class="font-bold text-emeraldnh-950">${rpShort(o.totalPesanan)}</div>
+                        <div class="text-[10px] text-slate-500">${num(o.kambingQty)} ekor</div>
+                      </td>
+                      <td class="py-2.5 px-2">
+                        ${isAnom
+                          ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-200/80 text-amber-950" title="${esc(reasons.join(', '))}">⚠ ${esc(reasons[0])}</span>`
+                          : `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-100 text-sky-900">Normal</span>`
+                        }
+                      </td>
+                      <td class="py-2.5 pl-2 text-right whitespace-nowrap space-x-1">
+                        <button onclick="openOrderDetail('${esc(o.noOrder)}')" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold">Detail</button>
+                        <button onclick="deleteOrderById('${esc(o.noOrder)}')" class="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold">Hapus</button>
+                      </td>
+                    </tr>`;
+                }).join('') || `<tr><td colspan="8" class="py-8 text-center text-slate-400">Tidak ada data rekap yang cocok dengan filter.</td></tr>`}
+              </tbody>
+            </table>
+          </div>
+          ${rows.length > 100 ? `<p class="text-[11px] text-slate-500">Menampilkan 100 baris pertama dari ${num(rows.length)} data. Gunakan pencarian/filter untuk mempersempit.</p>` : ''}
+        </div>
       </div>`;
+  }
+
+  function toggleSelectOrder(noOrder, checked) {
+    const s = new Set(state.selectedOrderIds || []);
+    if (checked) s.add(noOrder); else s.delete(noOrder);
+    state.selectedOrderIds = Array.from(s);
+    renderImport();
+    if (window.lucide) lucide.createIcons();
+  }
+  function toggleSelectAllVisible(checked) {
+    const q = (state.rekapSearch || '').trim().toLowerCase();
+    const rows = state.orders.filter(o => {
+      if (state.rekapOriginFilter !== 'all' && (o.origin || state.dataSource) !== state.rekapOriginFilter) return false;
+      const reasons = getOrderAnomalyReasons(o);
+      if (state.rekapFilterAnomali && reasons.length === 0) return false;
+      if (!q) return true;
+      return String(o.noOrder || '').toLowerCase().includes(q) || String(o.namaPemesan || '').toLowerCase().includes(q);
+    });
+    const s = new Set(state.selectedOrderIds || []);
+    rows.forEach(o => checked ? s.add(o.noOrder) : s.delete(o.noOrder));
+    state.selectedOrderIds = Array.from(s);
+    renderImport();
+    if (window.lucide) lucide.createIcons();
+  }
+  function deleteOrderById(noOrder) {
+    if (!confirm(`Hapus order ${noOrder}?`)) return;
+    state.orders = state.orders.filter(o => o.noOrder !== noOrder);
+    state.selectedOrderIds = (state.selectedOrderIds || []).filter(id => id !== noOrder);
+    saveOrders();
+    renderAll();
+    showToast(`Order ${noOrder} dihapus`);
+  }
+  function deleteSelectedOrders() {
+    const ids = new Set(state.selectedOrderIds || []);
+    if (!ids.size) return;
+    if (!confirm(`Hapus ${ids.size} data order terpilih?`)) return;
+    state.orders = state.orders.filter(o => !ids.has(o.noOrder));
+    state.selectedOrderIds = [];
+    saveOrders();
+    renderAll();
+    showToast(`${ids.size} order dihapus`);
+  }
+  function deleteAllOrders() {
+    if (!state.orders.length) return;
+    if (!confirm('Kosongkan semua data order di penyimpanan lokal?')) return;
+    state.orders = [];
+    state.selectedOrderIds = [];
+    state.dataSource = 'empty';
+    saveOrders();
+    renderAll();
+    showToast('Semua data order dikosongkan', 'warn');
+  }
+  function openOrderDetail(noOrder) {
+    const o = state.orders.find(x => x.noOrder === noOrder);
+    if (!o) return;
+    const reasons = getOrderAnomalyReasons(o);
+    document.getElementById('modalTitle').textContent = `Order ${o.noOrder}`;
+    document.getElementById('modalSubtitle').textContent = `${o.namaPemesan} • Kirim ${fmtDateID(o.tglKirim)}`;
+    document.getElementById('modalBody').innerHTML = `
+      ${reasons.length ? `<div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold">Indikator Anomali: ${esc(reasons.join(', '))}</div>` : ''}
+      <div class="grid grid-cols-2 gap-2.5 text-xs">
+        <div class="p-2.5 rounded-xl bg-slate-50"><span class="text-slate-500">Tgl Pesan</span><div class="font-bold">${fmtDateID(o.tglPesan)}</div></div>
+        <div class="p-2.5 rounded-xl bg-slate-50"><span class="text-slate-500">Tgl Kirim</span><div class="font-bold">${fmtDateID(o.tglKirim)}</div></div>
+        <div class="p-2.5 rounded-xl bg-slate-50"><span class="text-slate-500">Kambing</span><div class="font-bold">${esc(o.kambingTypeLabel || o.kambingTypeCode)} (${num(o.kambingQty)} ekor)</div></div>
+        <div class="p-2.5 rounded-xl bg-slate-50"><span class="text-slate-500">Total Pesanan</span><div class="font-bold">${rp(o.totalPesanan)}</div></div>
+      </div>
+      <div class="text-xs text-slate-600"><strong>Alamat:</strong> ${esc(o.alamatLengkap || '-')}</div>`;
+    document.getElementById('detailModal').classList.remove('hidden');
+    if (window.lucide) lucide.createIcons();
+  }
+  function openAnomalyModal() {
+    state.rekapFilterAnomali = true;
+    switchTab('import');
   }
 
   async function handlePdfUpload(event) {
